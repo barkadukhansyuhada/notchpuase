@@ -107,10 +107,12 @@ function computeOfflineScheduleContext(now: Date, settings: AppSettings): Cached
 }
 
 function isScheduleSyncEligible(settings: AppSettings): boolean {
-  return settings.scheduleSync.enabled &&
+  return (
+    settings.scheduleSync.enabled &&
     settings.scheduleSync.provider === 'kemenagMyQuran' &&
     settings.calculationMethod === 'Kemenag' &&
-    INDONESIA_TIMEZONES.has(settings.location.timezone);
+    INDONESIA_TIMEZONES.has(settings.location.timezone)
+  );
 }
 
 function getCurrentScheduleContext(now: Date, settings: AppSettings): CachedScheduleContext {
@@ -120,7 +122,8 @@ function getCurrentScheduleContext(now: Date, settings: AppSettings): CachedSche
   }
 
   const expectedKey = buildSettingsScheduleKey(settings);
-  const isValidForNow = cachedScheduleContext.settingsKey === expectedKey &&
+  const isValidForNow =
+    cachedScheduleContext.settingsKey === expectedKey &&
     cachedScheduleContext.todayDate === offlineContext.todayDate &&
     cachedScheduleContext.tomorrowDate === offlineContext.tomorrowDate;
 
@@ -189,6 +192,7 @@ function buildOverlaySnapshot(now: Date = new Date()): OverlaySnapshot {
 
   return {
     overlayState: windowManager.getOverlayState(),
+    splitExpandedSide: windowManager.getSplitExpandedSide(),
     location: settings.location,
     today: scheduleService.serializeDailyTimes(todayTimes),
     tomorrow: scheduleService.serializeDailyTimes(tomorrowTimes),
@@ -221,7 +225,10 @@ function publishOverlaySnapshot(): void {
     return;
   }
 
-  windowManager.sendToOverlay(IPC_CHANNELS.overlaySnapshotUpdated, buildOverlaySnapshot(new Date()));
+  windowManager.sendToOverlay(
+    IPC_CHANNELS.overlaySnapshotUpdated,
+    buildOverlaySnapshot(new Date()),
+  );
 }
 
 function applyOverlayPolicy(now: Date = new Date()): void {
@@ -331,18 +338,15 @@ function toggleOverlayFromTray(): void {
 function wireIpcHandlers(): void {
   ipcMain.handle(IPC_CHANNELS.settingsGet, () => settingsStore.get());
 
-  ipcMain.handle(
-    IPC_CHANNELS.settingsUpdate,
-    (_event, patch: DeepPartial<AppSettings>) => {
-      const updated = settingsStore.update(patch);
-      return updated;
-    },
-  );
+  ipcMain.handle(IPC_CHANNELS.settingsUpdate, (_event, patch: DeepPartial<AppSettings>) => {
+    const updated = settingsStore.update(patch);
+    return updated;
+  });
 
   ipcMain.handle(IPC_CHANNELS.overlayGetSnapshot, () => buildOverlaySnapshot(new Date()));
 
-  ipcMain.on(IPC_CHANNELS.overlayToggleExpanded, () => {
-    windowManager.toggleOverlayExpanded();
+  ipcMain.on(IPC_CHANNELS.overlayToggleExpanded, (event) => {
+    windowManager.toggleOverlayExpanded(windowManager.sideForWebContents(event.sender));
     publishOverlaySnapshot();
   });
 
@@ -351,8 +355,8 @@ function wireIpcHandlers(): void {
     publishOverlaySnapshot();
   });
 
-  ipcMain.on(IPC_CHANNELS.overlaySetExpandedContentHeight, (_event, height: number) => {
-    windowManager.setExpandedMeasuredHeight(height);
+  ipcMain.on(IPC_CHANNELS.overlaySetExpandedContentHeight, (event, height: number) => {
+    windowManager.setExpandedMeasuredHeight(height, windowManager.sideForWebContents(event.sender));
   });
 
   ipcMain.handle(IPC_CHANNELS.scheduleRefresh, async () => {
@@ -512,7 +516,11 @@ if (!gotLock) {
       windowManager.openSettingsWindow();
     }
 
-    if (windowManager && windowManager.getOverlayState() === 'hidden' && settingsStore.get().overlay.enabled) {
+    if (
+      windowManager &&
+      windowManager.getOverlayState() === 'hidden' &&
+      settingsStore.get().overlay.enabled
+    ) {
       windowManager.setOverlayState('collapsed');
       publishOverlaySnapshot();
     }

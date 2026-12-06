@@ -143,3 +143,38 @@ button:disabled {
 .log-section li {
   margin-bottom: 6px;
 }
+
+.position-readout {
+  margin: 0 0 10px;
+  font-size: 13px;
+  color: #3a4554;
+}
+
+.nudge-pad {
+  display: grid;
+  grid-template-columns: repeat(4, 44px);
+  gap: 6px;
+  margin: 10px 0 6px;
+}
+
+.nudge-pad button {
+  padding: 8px 0;
+  font-size: 16px;
+}
+
+.stepper-row {
+  display: grid;
+  grid-template-columns: 1fr 36px 84px 36px;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+  font-size: 13px;
+}
+
+.stepper-row input {
+  width: 100%;
+}
+
+.stepper-row button {
+  padding: 6px 0;
+}

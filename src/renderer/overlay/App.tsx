@@ -1,5 +1,5 @@
 import { type CSSProperties, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { OverlaySnapshot, PrayerEvent } from '../../shared/types';
+import type { OverlaySnapshot, OverlayWindowSide, PrayerEvent } from '../../shared/types';
 
 const EVENT_LABELS: Record<PrayerEvent, string> = {
   imsak: 'Sahur / Imsak',
@@ -104,6 +104,13 @@ function computeCollapsedTextShiftPx(safeTopInsetPx: number): number {
 export function OverlayApp() {
   const [snapshot, setSnapshot] = useState<OverlaySnapshot | null>(null);
   const [now, setNow] = useState<Date>(new Date());
+  // In split mode the main process loads this page twice, once per window,
+  // with ?side=left / ?side=right. Single-mode windows carry a side too,
+  // but only split rendering uses it.
+  const windowSide: OverlayWindowSide = useMemo(
+    () => (new URLSearchParams(window.location.search).get('side') === 'left' ? 'left' : 'right'),
+    [],
+  );
   const expandedContentRef = useRef<HTMLDivElement | null>(null);
   const defaultCollapsedClipPath = useMemo(
     () =>
@@ -263,7 +270,16 @@ export function OverlayApp() {
         EVENT_LABELS[snapshot.nextEvent.event]
       } • ${formatCountdown(dynamicCountdown)}`;
 
+  const isSplit = snapshot.settings.overlay.position === 'split';
+
   if (snapshot.overlayState === 'expanded') {
+    // In split mode only the clicked window shows the panel; the sibling
+    // window is hidden by the main process, and renders nothing if it
+    // ever becomes visible mid-transition.
+    if (isSplit && snapshot.splitExpandedSide !== windowSide) {
+      return <div style={{ width: '100%', height: '100%', background: 'transparent' }} />;
+    }
+
     return (
       <div
         className="overlay-shell expanded-shell expanded island island-expanded"
@@ -329,6 +345,41 @@ export function OverlayApp() {
           </div>
         </div>
       </div>
+    );
+  }
+
+  if (isSplit) {
+    // Split mode: two windows, one segment each. Left shows where/when,
+    // right shows the countdown — one overlay, split around the notch.
+    const isLeft = windowSide === 'left';
+    return (
+      <button
+        className={`overlay-shell collapsed-shell collapsed island island-collapsed side-shell split-shell split-${windowSide}`}
+        type="button"
+        onClick={() => window.puasaNotch.toggleOverlayExpanded()}
+        title="Klik untuk membuka jadwal"
+        aria-label={collapsedTitle}
+        style={collapsedStyle}
+      >
+        {isReminderPromptActive ? (
+          isLeft ? (
+            <div className="collapsed-prompt-content">
+              <span className="collapsed-prompt-kicker">Pengingat salat</span>
+              <strong className="collapsed-prompt-title">{collapsedTitle}</strong>
+            </div>
+          ) : (
+            <span className="collapsed-text">
+              {formatTime(reminder.eventAt, timezone, use24Hour)}
+            </span>
+          )
+        ) : isLeft ? (
+          <span className="collapsed-text">
+            {snapshot.location.city} • {EVENT_LABELS[snapshot.nextEvent.event]}
+          </span>
+        ) : (
+          <span className="collapsed-text">{formatCountdown(dynamicCountdown)}</span>
+        )}
+      </button>
     );
   }
 

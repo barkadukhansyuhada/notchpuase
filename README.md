@@ -104,8 +104,10 @@ open /Applications/PuasaNotch.app
   - atur `Y offset fine tune`.
   - nonaktifkan `Follow mouse display` jika pakai monitor eksternal.
 - Overlay menutupi alamat browser:
-  - posisi default overlay ada di sisi kanan, di samping notch dan di bawah menu bar, jadi bagian tengah layar (alamat browser/tab) tetap terlihat.
-  - kalau mau kembali ke tengah di bawah notch, ubah `Overlay position` di Settings ke `Center (below the notch)`, atau pilih `Left side`.
+  - posisi default overlay ada di sisi kanan, persis di samping notch dan sejajar dengan notch (atasnya sama dengan atas notch), jadi bagian tengah layar (alamat browser/tab) tetap terlihat.
+  - kalau belum persis menempel notch, buka Settings — bagian Posisi Overlay ada di paling atas. Pakai tombol panah untuk menggeser 4 px per klik (langsung tersimpan dan langsung terlihat), atau atur `Estimated notch width` / `Gap from notch` dengan tombol +/− (langkah 20 px / 8 px, supaya perubahannya kelihatan). Tidak perlu Save Settings untuk posisi.
+  - mode `Split` membuka dua window terpisah, satu di kiri dan satu di kanan notch, tetap satu app dan satu state: kiri menampilkan kota dan event, kanan menampilkan countdown. Klik salah satu segmen untuk membuka panel jadwal di sisi itu. Lebar tiap segmen diatur di `Lebar tiap segmen, mode split`.
+  - kalau mau kembali ke tengah di bawah notch, ubah `Overlay position` di Settings ke `Center (below the notch)`, atau pilih `Left side` untuk sisi kiri notch.
 - Reminder tidak muncul sebagai popup notch:
   - pastikan `Overlay Enabled` aktif.
   - cek offset reminder di Settings (default wajib: `-15,-10,-5,0`).
@@ -118,7 +120,8 @@ open /Applications/PuasaNotch.app
 ## Notch Limitation (Electron)
 Electron belum expose API notch rect resmi. Posisi overlay memakai heuristik:
 - posisi `center`: layar notch-like anchor ke `display.bounds.y + yOffset`, layar biasa anchor ke `display.workArea.y + yOffset`
-- posisi `right`/`left` (default: `right`): anchor ke sisi layar, `display.workArea.y + yOffset`, jadi overlay berada di samping notch, bukan di bawahnya, dan tidak menutupi bagian tengah layar (alamat browser/tab)
+- posisi `right`/`left` (default: `right`): persis di samping notch dan sejajar dengan notch — tepi dalam overlay berjarak `notchGapPx` dari tepi notch yang diestimasi selebar `notchWidthPx` (default 220 px, bisa diatur di Settings) dan atasnya di `display.bounds.y + yOffset`. Di layar tanpa notch, fallback ke tepi layar di bawah menu bar.
+- posisi `split`: dua window terpisah (satu `BrowserWindow` per sisi notch), tetap satu app/state. Tiap window diposisikan dengan rumus `right`/`left` di atas memakai lebar segmen `splitSegmentWidthPx`; renderer tahu sisinya dari query `?side=` dan menampilkan kota+event di kiri, countdown di kanan; panel expanded hanya tampil di window yang diklik (`splitExpandedSide` di snapshot).
 
 ## Struktur Penting
 - `src/main/app.ts`
