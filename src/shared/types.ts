@@ -55,12 +55,22 @@ export interface GeocodeCityResult {
 
 export type ReminderOffsets = Record<PrayerEvent, number[]>;
 
+export const OVERLAY_POSITIONS = ['center', 'right', 'left'] as const;
+export type OverlayPosition = (typeof OVERLAY_POSITIONS)[number];
+
 export interface OverlaySettings {
   enabled: boolean;
   followMouseDisplay: boolean;
   yOffset: number;
   use24Hour: boolean;
   autoHideOutsideRamadan: boolean;
+  /**
+   * Horizontal placement of the overlay window.
+   * - `center`: top-centre, hanging below the physical notch (previous behaviour).
+   * - `right` / `left`: beside the notch, anchored below the menu bar, so the
+   *   centre of the screen — e.g. a browser address bar and tabs — stays visible.
+   */
+  position: OverlayPosition;
 }
 
 export interface ScheduleSyncSettings {

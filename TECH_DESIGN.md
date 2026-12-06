@@ -60,7 +60,7 @@
 - `imsakOffsetMinutes`: numeric
 - `fastingStartEvent`: imsak | fajr
 - `reminders`: offsets by event (minutes, negative = before)
-- `overlay`: enabled/followMouseDisplay/yOffset/use24Hour/autoHideOutsideRamadan
+- `overlay`: enabled/followMouseDisplay/position/yOffset/use24Hour/autoHideOutsideRamadan
 - `scheduleSync`: online sync enable + provider (`kemenagMyQuran`)
 - `showHijriDate`: boolean
 
@@ -72,16 +72,21 @@
 
 ## Overlay Positioning Strategy
 - Notch geometry is not available from Electron APIs.
-- Positioning uses menu-bar height heuristics and two anchor modes:
-  - `x = display.bounds.x + (display.bounds.width - W) / 2`
-  - `menuBarHeight = display.workArea.y - display.bounds.y`
-  - if `menuBarHeight >= 32` (likely notch MacBook), anchor to top edge:
-    - `y = display.bounds.y + userYOffset`
-  - otherwise anchor below menu bar:
-    - `y = display.workArea.y + userYOffset`
+- Positioning uses menu-bar height heuristics and a `position` setting
+  (`resolveOverlayBounds` in `overlaySizing.ts`, unit-tested):
+  - `center`: `x = display.bounds.x + (display.bounds.width - W) / 2`
+    - if `menuBarHeight >= 32` (likely notch MacBook), anchor to top edge:
+      - `y = display.bounds.y + userYOffset`
+    - otherwise anchor below menu bar:
+      - `y = display.workArea.y + userYOffset`
+  - `right` (default) / `left`: beside the notch, not below it:
+    - `x = display.bounds.x + display.bounds.width - W - 12` (right) or
+      `x = display.bounds.x + 12` (left), clamped inside the display
+    - `y = display.workArea.y + userYOffset`, so the overlay never hangs over
+      the centre of the screen where a browser puts its address bar and tabs.
 - This mimics Textream's top-edge pinned behavior on notch devices without requiring manual setup.
 - `userYOffset` remains available as final per-device fine-tune.
-- Overlay shell shape uses a renderer-side concave-top island path (clip-path) inspired by Textream's DynamicIslandShape.
+- Overlay shell shape uses a renderer-side concave-top island path (clip-path) inspired by Textream's DynamicIslandShape, in `center` position only. In `right`/`left` position the renderer renders a plain rounded pill with no notch spacer and no downward text shift, since the window is not under the notch.
 - The path uses a small top overscan so anti-aliasing does not leave a visible seam under the notch.
 - Expanded height is dynamic:
   - renderer measures `.expanded-content` with `ResizeObserver`

@@ -3,7 +3,9 @@ import path from 'node:path';
 import type { OverlayDisplayMetrics, OverlaySettings, OverlayState } from '../../shared/types';
 import {
   EXPANDED_FALLBACK_HEIGHT,
+  NOTCH_MENU_BAR_THRESHOLD_PX,
   normalizeExpandedMeasuredHeight,
+  resolveOverlayBounds,
   shouldApplyExpandedMeasuredHeight,
 } from './overlaySizing';
 
@@ -12,7 +14,6 @@ const COLLAPSED_PROMPT_SIZE = { width: 398, height: 98 };
 const EXPANDED_SIZE = { width: 320, height: EXPANDED_FALLBACK_HEIGHT };
 const OVERLAY_ANIMATION_DURATION_MS = 220;
 const OVERLAY_ANIMATION_INTERVAL_MS = 1000 / 60;
-const NOTCH_MENU_BAR_THRESHOLD_PX = 32;
 
 interface WindowManagerOptions {
   preloadPath: string;
@@ -326,12 +327,15 @@ export class WindowManager {
       return screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
     }
 
-    const remembered = screen.getAllDisplays().find((display) => display.id === this.currentDisplayId);
+    const remembered = screen
+      .getAllDisplays()
+      .find((display) => display.id === this.currentDisplayId);
     return remembered ?? screen.getPrimaryDisplay();
   }
 
   private updateFollowMouseLoop(): void {
-    const shouldTrackMouse = this.overlaySettings.followMouseDisplay && this.overlayState !== 'hidden';
+    const shouldTrackMouse =
+      this.overlaySettings.followMouseDisplay && this.overlayState !== 'hidden';
 
     if (!shouldTrackMouse) {
       if (this.followMouseInterval) {
@@ -369,19 +373,16 @@ export class WindowManager {
     const display = this.chooseDisplay(displayId);
     this.currentDisplayId = display.id;
     const size = this.getSizeForState(state);
-    const menuBarHeight = Math.max(0, display.workArea.y - display.bounds.y);
-    const isLikelyNotchedDisplay = menuBarHeight >= NOTCH_MENU_BAR_THRESHOLD_PX;
-    const baselineY = isLikelyNotchedDisplay ? display.bounds.y : display.workArea.y;
-    const minY = display.bounds.y;
-    const anchoredY = baselineY + this.overlaySettings.yOffset;
-    const clampedY = Math.max(minY, anchoredY);
 
-    return {
-      x: Math.round(display.bounds.x + (display.bounds.width - size.width) / 2),
-      y: Math.round(clampedY),
-      width: size.width,
-      height: size.height,
-    };
+    return resolveOverlayBounds({
+      bounds: display.bounds,
+      workArea: display.workArea,
+      size,
+      // Older stored settings predate `position`; fall back to the side
+      // placement the user asked for rather than the old centred one.
+      position: this.overlaySettings.position ?? 'right',
+      yOffset: this.overlaySettings.yOffset,
+    });
   }
 
   private animateOverlayBoundsTo(
