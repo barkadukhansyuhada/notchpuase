@@ -45,6 +45,9 @@ interface FormState {
   followMouseDisplay: boolean;
   yOffset: string;
   overlayPosition: OverlayPosition;
+  notchWidthPx: string;
+  notchGapPx: string;
+  xOffsetPx: string;
   use24Hour: boolean;
   autoHideOutsideRamadan: boolean;
   scheduleSyncEnabled: boolean;
@@ -120,6 +123,9 @@ function toFormState(settings: AppSettings, country: CountryOption | null): Form
     followMouseDisplay: settings.overlay.followMouseDisplay,
     yOffset: String(settings.overlay.yOffset),
     overlayPosition: settings.overlay.position ?? 'right',
+    notchWidthPx: String(settings.overlay.notchWidthPx ?? 220),
+    notchGapPx: String(settings.overlay.notchGapPx ?? 8),
+    xOffsetPx: String(settings.overlay.xOffsetPx ?? 0),
     use24Hour: settings.overlay.use24Hour,
     autoHideOutsideRamadan: settings.overlay.autoHideOutsideRamadan,
     scheduleSyncEnabled: settings.scheduleSync.enabled,
@@ -150,6 +156,9 @@ function toPatch(form: FormState): DeepPartial<AppSettings> {
       followMouseDisplay: form.followMouseDisplay,
       yOffset: parseNumericInput(form.yOffset),
       position: form.overlayPosition,
+      notchWidthPx: parseNumericInput(form.notchWidthPx),
+      notchGapPx: parseNumericInput(form.notchGapPx),
+      xOffsetPx: parseNumericInput(form.xOffsetPx),
       use24Hour: form.use24Hour,
       autoHideOutsideRamadan: form.autoHideOutsideRamadan,
     },
@@ -187,6 +196,14 @@ export function SettingsApp() {
   const [countries, setCountries] = useState<CountryOption[]>([]);
   const [cities, setCities] = useState<string[]>([]);
   const [logs, setLogs] = useState<NotificationLogEntry[]>([]);
+  const [positionBusy, setPositionBusy] = useState<boolean>(false);
+  // Location as last loaded/saved, so Save only re-geocodes when the user
+  // actually changed city/country — tweaking the overlay position must
+  // never fail because a city name cannot be geocoded.
+  const [loadedLocation, setLoadedLocation] = useState<{
+    city: string;
+    countryCode: string;
+  } | null>(null);
 
   useEffect(() => {
     let disposed = false;
@@ -262,6 +279,7 @@ export function SettingsApp() {
           : (cityOptions[0] ?? settings.location.city);
 
         setCities(cityOptions);
+        setLoadedLocation({ city: selectedCity, countryCode: selectedCountry.code });
         setForm((prev) => {
           if (!prev) {
             return prev;
@@ -346,6 +364,129 @@ export function SettingsApp() {
     updateField('latitude', formatCoordinate(latitude));
     updateField('longitude', formatCoordinate(longitude));
     updateField('timezone', timezone);
+  };
+
+  /**
+   * Save only the overlay fields, straight to the store, without
+   * geocoding the city or touching any other setting. This is what makes
+   * position adjustment easy: every nudge/stepper tap moves the overlay
+   * immediately and persists, even if the selected city cannot be
+   * geocoded. Location fields already typed in the form are left alone.
+   */
+  const applyOverlayPatch = async (
+    nextForm: FormState,
+    note = 'Posisi overlay diperbarui dan tersimpan.',
+  ) => {
+    setPositionBusy(true);
+    setError('');
+    setStatus('');
+
+    try {
+      const updated = await window.puasaNotch.updateSettings({
+        overlay: {
+          enabled: nextForm.overlayEnabled,
+          followMouseDisplay: nextForm.followMouseDisplay,
+          yOffset: parseNumericInput(nextForm.yOffset),
+          position: nextForm.overlayPosition,
+          notchWidthPx: parseNumericInput(nextForm.notchWidthPx),
+          notchGapPx: parseNumericInput(nextForm.notchGapPx),
+          xOffsetPx: parseNumericInput(nextForm.xOffsetPx),
+          use24Hour: nextForm.use24Hour,
+          autoHideOutsideRamadan: nextForm.autoHideOutsideRamadan,
+        },
+      });
+
+      setForm((prev) => {
+        if (!prev) {
+          return prev;
+        }
+
+        return {
+          ...prev,
+          overlayEnabled: updated.overlay.enabled,
+          followMouseDisplay: updated.overlay.followMouseDisplay,
+          yOffset: String(updated.overlay.yOffset),
+          overlayPosition: updated.overlay.position ?? 'right',
+          notchWidthPx: String(updated.overlay.notchWidthPx ?? 220),
+          notchGapPx: String(updated.overlay.notchGapPx ?? 8),
+          xOffsetPx: String(updated.overlay.xOffsetPx ?? 0),
+          use24Hour: updated.overlay.use24Hour,
+          autoHideOutsideRamadan: updated.overlay.autoHideOutsideRamadan,
+        };
+      });
+      setStatus(note);
+    } catch (caughtError: unknown) {
+      const message =
+        caughtError instanceof Error ? caughtError.message : 'Gagal menerapkan posisi overlay';
+      setError(message);
+    } finally {
+      setPositionBusy(false);
+    }
+  };
+
+  const nudgeOverlay = (dx: number, dy: number) => {
+    if (!form || positionBusy) {
+      return;
+    }
+
+    const nextForm: FormState = {
+      ...form,
+      xOffsetPx: String(parseNumericInput(form.xOffsetPx) + dx),
+      yOffset: String(parseNumericInput(form.yOffset) + dy),
+    };
+    setForm(nextForm);
+    void applyOverlayPatch(nextForm);
+  };
+
+  const stepOverlayField = (
+    field: 'notchWidthPx' | 'notchGapPx' | 'xOffsetPx' | 'yOffset',
+    delta: number,
+  ) => {
+    if (!form || positionBusy) {
+      return;
+    }
+
+    const nextForm: FormState = {
+      ...form,
+      [field]: String(parseNumericInput(form[field]) + delta),
+    };
+    setForm(nextForm);
+    void applyOverlayPatch(nextForm);
+  };
+
+  const resetOverlayPosition = () => {
+    if (!form || positionBusy) {
+      return;
+    }
+
+    const nextForm: FormState = {
+      ...form,
+      overlayPosition: 'right',
+      yOffset: '0',
+      notchWidthPx: '220',
+      notchGapPx: '8',
+      xOffsetPx: '0',
+    };
+    setForm(nextForm);
+    void applyOverlayPatch(nextForm, 'Posisi overlay direset ke samping notch kanan.');
+  };
+
+  const applyPositionFromForm = () => {
+    if (!form || positionBusy) {
+      return;
+    }
+
+    void applyOverlayPatch(form);
+  };
+
+  const changeOverlayPosition = (position: OverlayPosition) => {
+    if (!form || positionBusy) {
+      return;
+    }
+
+    const nextForm: FormState = { ...form, overlayPosition: position };
+    setForm(nextForm);
+    void applyOverlayPatch(nextForm);
   };
 
   const loadCitiesForCountry = async (country: CountryOption): Promise<void> => {
@@ -435,15 +576,34 @@ export function SettingsApp() {
     setLocationBusy(true);
 
     try {
-      const resolved = await window.puasaNotch.geocodeCity(form.city.trim(), form.countryCode);
-      const nextForm: FormState = {
-        ...form,
-        latitude: formatCoordinate(resolved.latitude),
-        longitude: formatCoordinate(resolved.longitude),
-        timezone: resolved.timezone,
-      };
+      // Only re-geocode when the location actually changed. If the city
+      // cannot be resolved (e.g. "Kota Bengkulu"), keep the coordinates
+      // already in the form and still save everything else — a location
+      // lookup failure must not discard a position change or any other
+      // setting the user just made.
+      const locationChanged =
+        !loadedLocation ||
+        loadedLocation.city !== form.city.trim() ||
+        loadedLocation.countryCode !== form.countryCode;
+      let nextForm: FormState = form;
+      let geocodeWarning = '';
+
+      if (locationChanged) {
+        try {
+          const resolved = await window.puasaNotch.geocodeCity(form.city.trim(), form.countryCode);
+          nextForm = {
+            ...form,
+            latitude: formatCoordinate(resolved.latitude),
+            longitude: formatCoordinate(resolved.longitude),
+            timezone: resolved.timezone,
+          };
+        } catch {
+          geocodeWarning = ' Kota tidak ditemukan oleh geocoder, koordinat lama dipertahankan.';
+        }
+      }
 
       const updated = await window.puasaNotch.updateSettings(toPatch(nextForm));
+      setLoadedLocation({ city: nextForm.city.trim(), countryCode: nextForm.countryCode });
       setForm({
         ...toFormState(updated, {
           name: form.countryName,
@@ -457,7 +617,7 @@ export function SettingsApp() {
       const syncInfo = refreshed.scheduleSyncStatus.lastError
         ? ` (${refreshed.scheduleSyncStatus.lastError})`
         : '';
-      setStatus(`Settings saved. ${sourceLabel(refreshed)}${syncInfo}`);
+      setStatus(`Settings saved. ${sourceLabel(refreshed)}${syncInfo}${geocodeWarning}`);
     } catch (caughtError: unknown) {
       const message =
         caughtError instanceof Error ? caughtError.message : 'Failed to save settings';
@@ -500,6 +660,199 @@ export function SettingsApp() {
       </div>
 
       <form onSubmit={onSave} className="settings-form">
+        <section>
+          <h2>Posisi Overlay</h2>
+          <p className="position-readout">
+            Geser: X {parseNumericInput(form.xOffsetPx) || 0} px, Y{' '}
+            {parseNumericInput(form.yOffset) || 0} px
+            {' · '}Notch: {parseNumericInput(form.notchWidthPx) || 0} px, gap{' '}
+            {parseNumericInput(form.notchGapPx) || 0} px
+          </p>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={form.overlayEnabled}
+              onChange={(event) => updateField('overlayEnabled', event.target.checked)}
+            />
+            Enable overlay
+          </label>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={form.followMouseDisplay}
+              onChange={(event) => updateField('followMouseDisplay', event.target.checked)}
+            />
+            Follow mouse display
+          </label>
+          <label>
+            Overlay position
+            <select
+              value={form.overlayPosition}
+              onChange={(event) => changeOverlayPosition(event.target.value as OverlayPosition)}
+              disabled={positionBusy}
+            >
+              {OVERLAY_POSITIONS.map((position) => (
+                <option key={position} value={position}>
+                  {POSITION_LABELS[position]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <small>
+            Side positions sit flush beside the notch, level with it, so the centre of the screen —
+            a browser address bar and tabs — stays visible. Center puts the overlay back below the
+            notch. Changing the position applies immediately.
+          </small>
+          <div className="nudge-pad" aria-label="Geser overlay">
+            <button type="button" disabled={positionBusy} onClick={() => nudgeOverlay(0, -4)}>
+              ↑
+            </button>
+            <button type="button" disabled={positionBusy} onClick={() => nudgeOverlay(-4, 0)}>
+              ←
+            </button>
+            <button type="button" disabled={positionBusy} onClick={() => nudgeOverlay(0, 4)}>
+              ↓
+            </button>
+            <button type="button" disabled={positionBusy} onClick={() => nudgeOverlay(4, 0)}>
+              →
+            </button>
+          </div>
+          <small>
+            Tombol panah menggeser overlay 4 px per klik dan langsung tersimpan — lihat overlay di
+            atas layar sambil menekan. Untuk lompatan lebih besar, tekan berulang kali atau ubah
+            angka di bawah lalu tekan Terapkan posisi.
+          </small>
+          <div className="stepper-row">
+            <span>Estimated notch width (px)</span>
+            <button
+              type="button"
+              disabled={positionBusy}
+              onClick={() => stepOverlayField('notchWidthPx', -4)}
+            >
+              −
+            </button>
+            <input
+              type="number"
+              value={form.notchWidthPx}
+              onChange={(event) => updateField('notchWidthPx', event.target.value)}
+            />
+            <button
+              type="button"
+              disabled={positionBusy}
+              onClick={() => stepOverlayField('notchWidthPx', 4)}
+            >
+              +
+            </button>
+          </div>
+          <div className="stepper-row">
+            <span>Gap from notch (px)</span>
+            <button
+              type="button"
+              disabled={positionBusy}
+              onClick={() => stepOverlayField('notchGapPx', -2)}
+            >
+              −
+            </button>
+            <input
+              type="number"
+              value={form.notchGapPx}
+              onChange={(event) => updateField('notchGapPx', event.target.value)}
+            />
+            <button
+              type="button"
+              disabled={positionBusy}
+              onClick={() => stepOverlayField('notchGapPx', 2)}
+            >
+              +
+            </button>
+          </div>
+          <small>
+            Electron cannot read the real notch size, so this is an estimate (default 220 px).
+            Increase the width or decrease the gap if the pill floats away from the notch; do the
+            opposite if it overlaps the notch. Tombol +/− langsung tersimpan.
+          </small>
+          <div className="stepper-row">
+            <span>Geser horizontal X (px)</span>
+            <button
+              type="button"
+              disabled={positionBusy}
+              onClick={() => stepOverlayField('xOffsetPx', -4)}
+            >
+              −
+            </button>
+            <input
+              type="number"
+              value={form.xOffsetPx}
+              onChange={(event) => updateField('xOffsetPx', event.target.value)}
+            />
+            <button
+              type="button"
+              disabled={positionBusy}
+              onClick={() => stepOverlayField('xOffsetPx', 4)}
+            >
+              +
+            </button>
+          </div>
+          <div className="stepper-row">
+            <span>Geser vertikal Y (px)</span>
+            <button
+              type="button"
+              disabled={positionBusy}
+              onClick={() => stepOverlayField('yOffset', -4)}
+            >
+              −
+            </button>
+            <input
+              type="number"
+              value={form.yOffset}
+              onChange={(event) => updateField('yOffset', event.target.value)}
+            />
+            <button
+              type="button"
+              disabled={positionBusy}
+              onClick={() => stepOverlayField('yOffset', 4)}
+            >
+              +
+            </button>
+          </div>
+          <small>
+            Positif X menggeser ke kanan, positif Y menggeser ke bawah. Angka yang diketik langsung
+            diterapkan dengan tombol di bawah, tanpa perlu Save Settings dan tanpa geocoding kota.
+          </small>
+          <div className="actions">
+            <button type="button" disabled={positionBusy} onClick={applyPositionFromForm}>
+              {positionBusy ? 'Menerapkan...' : 'Terapkan posisi'}
+            </button>
+            <button type="button" disabled={positionBusy} onClick={resetOverlayPosition}>
+              Reset posisi
+            </button>
+          </div>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={form.use24Hour}
+              onChange={(event) => updateField('use24Hour', event.target.checked)}
+            />
+            Use 24-hour clock
+          </label>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={form.autoHideOutsideRamadan}
+              onChange={(event) => updateField('autoHideOutsideRamadan', event.target.checked)}
+            />
+            Auto-hide outside Ramadan (optional)
+          </label>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={form.showHijriDate}
+              onChange={(event) => updateField('showHijriDate', event.target.checked)}
+            />
+            Show Hijri date on expanded panel
+          </label>
+        </section>
+
         <section>
           <h2>Location</h2>
           <label>
@@ -655,79 +1008,6 @@ export function SettingsApp() {
             Default wajib reminders are -15, -10, -5, 0. Non-wajib events (Imsak/Syuruq/Dhuha)
             remain available in backend but are not exposed here.
           </small>
-        </section>
-
-        <section>
-          <h2>Overlay</h2>
-          <label className="checkbox-row">
-            <input
-              type="checkbox"
-              checked={form.overlayEnabled}
-              onChange={(event) => updateField('overlayEnabled', event.target.checked)}
-            />
-            Enable overlay
-          </label>
-          <label className="checkbox-row">
-            <input
-              type="checkbox"
-              checked={form.followMouseDisplay}
-              onChange={(event) => updateField('followMouseDisplay', event.target.checked)}
-            />
-            Follow mouse display
-          </label>
-          <label>
-            Overlay position
-            <select
-              value={form.overlayPosition}
-              onChange={(event) =>
-                updateField('overlayPosition', event.target.value as OverlayPosition)
-              }
-            >
-              {OVERLAY_POSITIONS.map((position) => (
-                <option key={position} value={position}>
-                  {POSITION_LABELS[position]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <small>
-            Side positions sit beside the notch, below the menu bar, so the centre of the screen — a
-            browser address bar and tabs — stays visible. Center puts the overlay back below the
-            notch.
-          </small>
-          <label>
-            Y offset fine tune (px, notch baseline)
-            <input
-              type="number"
-              value={form.yOffset}
-              onChange={(event) => updateField('yOffset', event.target.value)}
-            />
-          </label>
-          <small>Tip: lower values move the island up, higher values move it down.</small>
-          <label className="checkbox-row">
-            <input
-              type="checkbox"
-              checked={form.use24Hour}
-              onChange={(event) => updateField('use24Hour', event.target.checked)}
-            />
-            Use 24-hour clock
-          </label>
-          <label className="checkbox-row">
-            <input
-              type="checkbox"
-              checked={form.autoHideOutsideRamadan}
-              onChange={(event) => updateField('autoHideOutsideRamadan', event.target.checked)}
-            />
-            Auto-hide outside Ramadan (optional)
-          </label>
-          <label className="checkbox-row">
-            <input
-              type="checkbox"
-              checked={form.showHijriDate}
-              onChange={(event) => updateField('showHijriDate', event.target.checked)}
-            />
-            Show Hijri date on expanded panel
-          </label>
         </section>
 
         <div className="actions">
