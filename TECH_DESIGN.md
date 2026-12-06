@@ -60,7 +60,7 @@
 - `imsakOffsetMinutes`: numeric
 - `fastingStartEvent`: imsak | fajr
 - `reminders`: offsets by event (minutes, negative = before)
-- `overlay`: enabled/followMouseDisplay/position/yOffset/use24Hour/autoHideOutsideRamadan
+- `overlay`: enabled/followMouseDisplay/position/notchWidthPx/notchGapPx/yOffset/use24Hour/autoHideOutsideRamadan
 - `scheduleSync`: online sync enable + provider (`kemenagMyQuran`)
 - `showHijriDate`: boolean
 
@@ -79,11 +79,13 @@
       - `y = display.bounds.y + userYOffset`
     - otherwise anchor below menu bar:
       - `y = display.workArea.y + userYOffset`
-  - `right` (default) / `left`: beside the notch, not below it:
-    - `x = display.bounds.x + display.bounds.width - W - 12` (right) or
-      `x = display.bounds.x + 12` (left), clamped inside the display
-    - `y = display.workArea.y + userYOffset`, so the overlay never hangs over
-      the centre of the screen where a browser puts its address bar and tabs.
+  - `right` (default) / `left`: flush beside the notch, level with it:
+    - `x = centreX + notchWidthPx/2 + notchGapPx` (right) or
+      `x = centreX - notchWidthPx/2 - notchGapPx - W` (left), clamped inside the display
+    - `y = display.bounds.y + userYOffset`, top-aligned with the notch.
+    - On a display with no notch, side positions fall back to the screen
+      edge below the menu bar. `notchWidthPx` (default 220) is an estimate
+      Electron cannot read the real notch rect, so it is tunable in Settings.
 - This mimics Textream's top-edge pinned behavior on notch devices without requiring manual setup.
 - `userYOffset` remains available as final per-device fine-tune.
 - Overlay shell shape uses a renderer-side concave-top island path (clip-path) inspired by Textream's DynamicIslandShape, in `center` position only. In `right`/`left` position the renderer renders a plain rounded pill with no notch spacer and no downward text shift, since the window is not under the notch.
