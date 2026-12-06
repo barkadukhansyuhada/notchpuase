@@ -382,6 +382,9 @@ export class WindowManager {
       // placement the user asked for rather than the old centred one.
       position: this.overlaySettings.position ?? 'right',
       yOffset: this.overlaySettings.yOffset,
+      notchWidthPx: this.overlaySettings.notchWidthPx,
+      notchGapPx: this.overlaySettings.notchGapPx,
+      xOffsetPx: this.overlaySettings.xOffsetPx,
     });
   }
 

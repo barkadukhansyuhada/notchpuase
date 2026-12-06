@@ -75,6 +75,27 @@ interface FallbackCityEntry {
   timezone: string;
 }
 
+/**
+ * City-name query variants for geocoding. City lists (e.g. countriesnow)
+ * return Indonesian administrative names such as "Kota Bengkulu", while
+ * geocoders index the same place as "Bengkulu", so the bare name must be
+ * tried too — otherwise a city the user just picked from the dropdown
+ * fails to geocode and blocks saving Settings.
+ */
+export function buildCityQueryVariants(city: string): string[] {
+  const trimmed = city.trim();
+  const stripped = trimmed.replace(/^(kota|kabupaten|kab\.|kota administrasi)\s+/i, '').trim();
+  return [...new Set([trimmed, stripped].filter((value) => value.length >= 2))];
+}
+
+function normalizeCityNameForMatch(city: string): string {
+  return (
+    buildCityQueryVariants(city)
+      .map((value) => value.toLowerCase())
+      .sort((a, b) => a.length - b.length)[0] ?? city.trim().toLowerCase()
+  );
+}
+
 export class LocationService {
   private static readonly DEFAULT_TIMEOUT_MS = 8_000;
   private static readonly FALLBACK_COUNTRIES: CountryOption[] = [{ name: 'Indonesia', code: 'ID' }];
@@ -235,7 +256,11 @@ export class LocationService {
 
     const payload = (await this.fetchJson(endpoint.toString())) as BigDataCloudResponse;
 
-    const city = this.pickFirstNonEmpty(payload.city, payload.locality, payload.principalSubdivision);
+    const city = this.pickFirstNonEmpty(
+      payload.city,
+      payload.locality,
+      payload.principalSubdivision,
+    );
     if (!city) {
       throw new Error('Reverse geocoding succeeded but city could not be resolved.');
     }
@@ -257,7 +282,13 @@ export class LocationService {
     }
 
     const normalizedCountryCode = countryCode?.trim().toUpperCase();
-    const firstResult = await this.geocodeCityWithFallback(cityQuery, normalizedCountryCode);
+    let firstResult: OpenMeteoGeocodeResult | undefined;
+    for (const variant of buildCityQueryVariants(cityQuery)) {
+      firstResult = await this.geocodeCityWithFallback(variant, normalizedCountryCode);
+      if (firstResult) {
+        break;
+      }
+    }
     if (firstResult) {
       const location = this.buildLocation(
         firstResult.name,
@@ -333,18 +364,19 @@ export class LocationService {
 
   private getFallbackCitiesForCountry(countryName: string): string[] {
     const normalizedCountry = countryName.trim().toLowerCase();
-    const cities = LocationService.FALLBACK_CITY_ENTRIES
-      .filter((entry) => entry.countryName.toLowerCase() === normalizedCountry)
+    const cities = LocationService.FALLBACK_CITY_ENTRIES.filter(
+      (entry) => entry.countryName.toLowerCase() === normalizedCountry,
+    )
       .map((entry) => entry.city)
       .sort((left, right) => left.localeCompare(right, 'en', { sensitivity: 'base' }));
     return [...new Set(cities)];
   }
 
   private getFallbackGeocode(city: string, countryCode?: string): GeocodeCityResult | null {
-    const normalizedCity = city.trim().toLowerCase();
+    const normalizedCity = normalizeCityNameForMatch(city);
     const normalizedCountryCode = countryCode?.trim().toUpperCase();
     const match = LocationService.FALLBACK_CITY_ENTRIES.find((entry) => {
-      if (entry.city.toLowerCase() !== normalizedCity) {
+      if (normalizeCityNameForMatch(entry.city) !== normalizedCity) {
         return false;
       }
 

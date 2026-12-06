@@ -44,8 +44,9 @@ PuasaNotch is a macOS menubar app that provides Ramadan/daily prayer reminders a
 - Overlay options:
   - enabled
   - follow mouse display
-  - position: `right` (default, beside the notch) | `left` | `center` (below the notch)
-  - Y offset fine tune
+  - position: `right` (default, flush beside the notch, level with it) | `left` | `center` (below the notch)
+  - notch width estimate + gap from notch (tunable, no notch API)
+  - horizontal/vertical nudge offsets, adjustable live from Settings without re-saving location
   - 12/24-hour format
 - Persistence via electron-store
 

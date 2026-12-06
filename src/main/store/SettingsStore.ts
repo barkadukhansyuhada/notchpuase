@@ -22,6 +22,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
     autoHideOutsideRamadan: false,
     // Beside the notch by default, so the browser address bar stays visible.
     position: 'right',
+    // Estimate only: Electron exposes no notch rect. Tune in Settings
+    // until the pill sits flush beside the notch.
+    notchWidthPx: 220,
+    notchGapPx: 8,
+    xOffsetPx: 0,
   },
   scheduleSync: {
     enabled: true,
@@ -74,6 +79,12 @@ function sanitizeOverlayPosition(position: unknown): OverlayPosition {
     : DEFAULT_SETTINGS.overlay.position;
 }
 
+function sanitizeNotchPx(value: unknown, fallback: number, min: number, max: number): number {
+  const numeric =
+    typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : fallback;
+  return Math.max(min, Math.min(max, numeric));
+}
+
 function sanitizeSettings(input: AppSettings): AppSettings {
   return {
     ...input,
@@ -91,6 +102,24 @@ function sanitizeSettings(input: AppSettings): AppSettings {
       ...input.overlay,
       yOffset: Math.max(-64, Math.min(96, Math.round(input.overlay.yOffset))),
       position: sanitizeOverlayPosition(input.overlay.position),
+      notchWidthPx: sanitizeNotchPx(
+        input.overlay.notchWidthPx,
+        DEFAULT_SETTINGS.overlay.notchWidthPx,
+        120,
+        320,
+      ),
+      notchGapPx: sanitizeNotchPx(
+        input.overlay.notchGapPx,
+        DEFAULT_SETTINGS.overlay.notchGapPx,
+        0,
+        64,
+      ),
+      xOffsetPx: sanitizeNotchPx(
+        input.overlay.xOffsetPx,
+        DEFAULT_SETTINGS.overlay.xOffsetPx,
+        -320,
+        320,
+      ),
     },
     scheduleSync: {
       enabled: Boolean(input.scheduleSync?.enabled),
@@ -154,6 +183,25 @@ export class SettingsStore {
         '0.2.3': (migrationStore) => {
           if (!migrationStore.has('overlay.position')) {
             migrationStore.set('overlay.position', DEFAULT_SETTINGS.overlay.position);
+          }
+        },
+        '0.2.4': (migrationStore) => {
+          if (!migrationStore.has('overlay.notchWidthPx')) {
+            migrationStore.set('overlay.notchWidthPx', DEFAULT_SETTINGS.overlay.notchWidthPx);
+          }
+          if (!migrationStore.has('overlay.notchGapPx')) {
+            migrationStore.set('overlay.notchGapPx', DEFAULT_SETTINGS.overlay.notchGapPx);
+          }
+        },
+        '0.2.5': (migrationStore) => {
+          if (!migrationStore.has('overlay.notchWidthPx')) {
+            migrationStore.set('overlay.notchWidthPx', DEFAULT_SETTINGS.overlay.notchWidthPx);
+          }
+          if (!migrationStore.has('overlay.notchGapPx')) {
+            migrationStore.set('overlay.notchGapPx', DEFAULT_SETTINGS.overlay.notchGapPx);
+          }
+          if (!migrationStore.has('overlay.xOffsetPx')) {
+            migrationStore.set('overlay.xOffsetPx', DEFAULT_SETTINGS.overlay.xOffsetPx);
           }
         },
       },
