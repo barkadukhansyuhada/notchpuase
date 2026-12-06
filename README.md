@@ -103,6 +103,9 @@ open /Applications/PuasaNotch.app
 - Overlay tidak menempel notch:
   - atur `Y offset fine tune`.
   - nonaktifkan `Follow mouse display` jika pakai monitor eksternal.
+- Overlay menutupi alamat browser:
+  - posisi default overlay ada di sisi kanan, di samping notch dan di bawah menu bar, jadi bagian tengah layar (alamat browser/tab) tetap terlihat.
+  - kalau mau kembali ke tengah di bawah notch, ubah `Overlay position` di Settings ke `Center (below the notch)`, atau pilih `Left side`.
 - Reminder tidak muncul sebagai popup notch:
   - pastikan `Overlay Enabled` aktif.
   - cek offset reminder di Settings (default wajib: `-15,-10,-5,0`).
@@ -114,8 +117,8 @@ open /Applications/PuasaNotch.app
 
 ## Notch Limitation (Electron)
 Electron belum expose API notch rect resmi. Posisi overlay memakai heuristik:
-- layar notch-like: anchor ke `display.bounds.y + yOffset`
-- layar biasa: anchor ke `display.workArea.y + yOffset`
+- posisi `center`: layar notch-like anchor ke `display.bounds.y + yOffset`, layar biasa anchor ke `display.workArea.y + yOffset`
+- posisi `right`/`left` (default: `right`): anchor ke sisi layar, `display.workArea.y + yOffset`, jadi overlay berada di samping notch, bukan di bawahnya, dan tidak menutupi bagian tengah layar (alamat browser/tab)
 
 ## Struktur Penting
 - `src/main/app.ts`

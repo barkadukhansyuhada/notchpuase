@@ -4,12 +4,18 @@ import type {
   CountryOption,
   DeepPartial,
   NotificationLogEntry,
+  OverlayPosition,
   OverlaySnapshot,
   PrayerMethod,
 } from '../../shared/types';
-import { PRAYER_METHODS } from '../../shared/types';
+import { OVERLAY_POSITIONS, PRAYER_METHODS } from '../../shared/types';
 
 const METHODS: PrayerMethod[] = [...PRAYER_METHODS];
+const POSITION_LABELS: Record<OverlayPosition, string> = {
+  right: 'Right side (beside the notch)',
+  left: 'Left side (beside the notch)',
+  center: 'Center (below the notch)',
+};
 const FALLBACK_COUNTRIES: CountryOption[] = [{ name: 'Indonesia', code: 'ID' }];
 const METHOD_LABELS: Record<PrayerMethod, string> = {
   Kemenag: 'Kemenag (Indonesia / SIHAT)',
@@ -38,6 +44,7 @@ interface FormState {
   overlayEnabled: boolean;
   followMouseDisplay: boolean;
   yOffset: string;
+  overlayPosition: OverlayPosition;
   use24Hour: boolean;
   autoHideOutsideRamadan: boolean;
   scheduleSyncEnabled: boolean;
@@ -80,7 +87,9 @@ function normalizeCityList(values: string[]): string[] {
     }
   }
 
-  return [...unique].sort((left, right) => left.localeCompare(right, 'en', { sensitivity: 'base' }));
+  return [...unique].sort((left, right) =>
+    left.localeCompare(right, 'en', { sensitivity: 'base' }),
+  );
 }
 
 function inferCountryCodeFromTimezone(timezone: string): string | undefined {
@@ -110,6 +119,7 @@ function toFormState(settings: AppSettings, country: CountryOption | null): Form
     overlayEnabled: settings.overlay.enabled,
     followMouseDisplay: settings.overlay.followMouseDisplay,
     yOffset: String(settings.overlay.yOffset),
+    overlayPosition: settings.overlay.position ?? 'right',
     use24Hour: settings.overlay.use24Hour,
     autoHideOutsideRamadan: settings.overlay.autoHideOutsideRamadan,
     scheduleSyncEnabled: settings.scheduleSync.enabled,
@@ -139,6 +149,7 @@ function toPatch(form: FormState): DeepPartial<AppSettings> {
       enabled: form.overlayEnabled,
       followMouseDisplay: form.followMouseDisplay,
       yOffset: parseNumericInput(form.yOffset),
+      position: form.overlayPosition,
       use24Hour: form.use24Hour,
       autoHideOutsideRamadan: form.autoHideOutsideRamadan,
     },
@@ -192,14 +203,13 @@ export function SettingsApp() {
         }
 
         setLogs(notificationLog);
-        const inferredCountryCode = inferCountryCodeFromTimezone(settings.location.timezone) ?? 'ID';
+        const inferredCountryCode =
+          inferCountryCodeFromTimezone(settings.location.timezone) ?? 'ID';
         const inferredCountry =
           FALLBACK_COUNTRIES.find((entry) => entry.code === inferredCountryCode) ??
           FALLBACK_COUNTRIES[0];
 
-        setForm(
-          toFormState(settings, inferredCountry ?? null),
-        );
+        setForm(toFormState(settings, inferredCountry ?? null));
 
         let orderedCountries = [...FALLBACK_COUNTRIES];
         try {
@@ -230,7 +240,9 @@ export function SettingsApp() {
         let cityOptions: string[] = [];
         if (selectedCountry) {
           try {
-            cityOptions = normalizeCityList(await window.puasaNotch.listCities(selectedCountry.name));
+            cityOptions = normalizeCityList(
+              await window.puasaNotch.listCities(selectedCountry.name),
+            );
           } catch (caughtError: unknown) {
             const message =
               caughtError instanceof Error
@@ -267,7 +279,8 @@ export function SettingsApp() {
           return;
         }
 
-        const message = caughtError instanceof Error ? caughtError.message : 'Failed to load settings';
+        const message =
+          caughtError instanceof Error ? caughtError.message : 'Failed to load settings';
         setError(message);
         setCountries([...FALLBACK_COUNTRIES]);
       }
@@ -357,7 +370,9 @@ export function SettingsApp() {
       setStatus(`Negara ${country.name} dipilih. Kota default: ${firstCity}.`);
     } catch (caughtError: unknown) {
       const message =
-        caughtError instanceof Error ? caughtError.message : `Failed to load cities for ${country.name}`;
+        caughtError instanceof Error
+          ? caughtError.message
+          : `Failed to load cities for ${country.name}`;
       setError(message);
       const fallbackCities = form.city ? [form.city] : [];
       setCities(fallbackCities);
@@ -444,7 +459,8 @@ export function SettingsApp() {
         : '';
       setStatus(`Settings saved. ${sourceLabel(refreshed)}${syncInfo}`);
     } catch (caughtError: unknown) {
-      const message = caughtError instanceof Error ? caughtError.message : 'Failed to save settings';
+      const message =
+        caughtError instanceof Error ? caughtError.message : 'Failed to save settings';
       setError(message);
     } finally {
       setLocationBusy(false);
@@ -464,7 +480,8 @@ export function SettingsApp() {
         : '';
       setStatus(`${sourceLabel(refreshed)}${syncInfo}`);
     } catch (caughtError: unknown) {
-      const message = caughtError instanceof Error ? caughtError.message : 'Failed to refresh schedule';
+      const message =
+        caughtError instanceof Error ? caughtError.message : 'Failed to refresh schedule';
       setError(message);
     }
   };
@@ -547,7 +564,9 @@ export function SettingsApp() {
             Method
             <select
               value={form.calculationMethod}
-              onChange={(event) => updateField('calculationMethod', event.target.value as PrayerMethod)}
+              onChange={(event) =>
+                updateField('calculationMethod', event.target.value as PrayerMethod)
+              }
             >
               {METHODS.map((method) => (
                 <option key={method} value={method}>
@@ -656,6 +675,26 @@ export function SettingsApp() {
             />
             Follow mouse display
           </label>
+          <label>
+            Overlay position
+            <select
+              value={form.overlayPosition}
+              onChange={(event) =>
+                updateField('overlayPosition', event.target.value as OverlayPosition)
+              }
+            >
+              {OVERLAY_POSITIONS.map((position) => (
+                <option key={position} value={position}>
+                  {POSITION_LABELS[position]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <small>
+            Side positions sit beside the notch, below the menu bar, so the centre of the screen — a
+            browser address bar and tabs — stays visible. Center puts the overlay back below the
+            notch.
+          </small>
           <label>
             Y offset fine tune (px, notch baseline)
             <input

@@ -42,6 +42,18 @@ body,
   pointer-events: none;
 }
 
+/* Side placement (beside the notch): a plain pill, no notch-shaped
+   clip-path and no top overscan strip hiding a seam under the notch. */
+.collapsed-shell.side-shell {
+  clip-path: none;
+  -webkit-clip-path: none;
+  border-radius: 999px;
+}
+
+.collapsed-shell.side-shell::before {
+  display: none;
+}
+
 button.overlay-shell {
   -webkit-appearance: none;
   appearance: none;

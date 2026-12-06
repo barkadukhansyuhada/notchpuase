@@ -44,6 +44,7 @@ PuasaNotch is a macOS menubar app that provides Ramadan/daily prayer reminders a
 - Overlay options:
   - enabled
   - follow mouse display
+  - position: `right` (default, beside the notch) | `left` | `center` (below the notch)
   - Y offset fine tune
   - 12/24-hour format
 - Persistence via electron-store
@@ -76,7 +77,9 @@ PuasaNotch is a macOS menubar app that provides Ramadan/daily prayer reminders a
 - `npm install && npm run dev` starts app with tray and collapsed overlay.
 - Tray toggle reliably hides/shows overlay.
 - Overlay expands/collapses with click + outside click + ESC behavior.
-- Overlay top-centers below menu bar baseline with user Y offset tuning.
+- Overlay top-centers below menu bar baseline with user Y offset tuning when
+  position is `center`; with the default `right`/`left` position it sits beside
+  the notch, below the menu bar, so the centre of the screen stays visible.
 - Surabaya sample location renders valid daily times.
 - Countdown updates every second in collapsed mode.
 - Reminder prompt notch fire using configured offsets.

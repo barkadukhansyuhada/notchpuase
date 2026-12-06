@@ -1,6 +1,6 @@
 import Store from 'electron-store';
-import { PRAYER_METHODS } from '../../shared/types';
-import type { AppSettings, DeepPartial, PrayerMethod } from '../../shared/types';
+import { OVERLAY_POSITIONS, PRAYER_METHODS } from '../../shared/types';
+import type { AppSettings, DeepPartial, OverlayPosition, PrayerMethod } from '../../shared/types';
 import { DEFAULT_REMINDER_OFFSETS, normalizeReminderOffsets } from './reminderOffsets';
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -20,6 +20,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
     yOffset: 0,
     use24Hour: true,
     autoHideOutsideRamadan: false,
+    // Beside the notch by default, so the browser address bar stays visible.
+    position: 'right',
   },
   scheduleSync: {
     enabled: true,
@@ -44,9 +46,10 @@ function mergeDeep<T>(target: T, patch: DeepPartial<T>): T {
     }
 
     const existingValue = output[key];
-    output[key] = isPlainObject(existingValue) && isPlainObject(value)
-      ? mergeDeep(existingValue, value)
-      : value;
+    output[key] =
+      isPlainObject(existingValue) && isPlainObject(value)
+        ? mergeDeep(existingValue, value)
+        : value;
   }
 
   return output as T;
@@ -65,6 +68,12 @@ function sanitizePrayerMethod(method: PrayerMethod): PrayerMethod {
   return PRAYER_METHODS.includes(method) ? method : DEFAULT_SETTINGS.calculationMethod;
 }
 
+function sanitizeOverlayPosition(position: unknown): OverlayPosition {
+  return typeof position === 'string' && (OVERLAY_POSITIONS as readonly string[]).includes(position)
+    ? (position as OverlayPosition)
+    : DEFAULT_SETTINGS.overlay.position;
+}
+
 function sanitizeSettings(input: AppSettings): AppSettings {
   return {
     ...input,
@@ -81,6 +90,7 @@ function sanitizeSettings(input: AppSettings): AppSettings {
     overlay: {
       ...input.overlay,
       yOffset: Math.max(-64, Math.min(96, Math.round(input.overlay.yOffset))),
+      position: sanitizeOverlayPosition(input.overlay.position),
     },
     scheduleSync: {
       enabled: Boolean(input.scheduleSync?.enabled),
@@ -139,6 +149,11 @@ export class SettingsStore {
         '0.2.2': (migrationStore) => {
           if (!migrationStore.has('scheduleSync')) {
             migrationStore.set('scheduleSync', DEFAULT_SETTINGS.scheduleSync);
+          }
+        },
+        '0.2.3': (migrationStore) => {
+          if (!migrationStore.has('overlay.position')) {
+            migrationStore.set('overlay.position', DEFAULT_SETTINGS.overlay.position);
           }
         },
       },

@@ -179,8 +179,7 @@ export function OverlayApp() {
     let rafId: number | null = null;
     const publishHeight = () => {
       const contentHeight = Math.ceil(node.scrollHeight);
-      const targetHeight =
-        contentHeight + EXPANDED_VERTICAL_PADDING_PX + EXPANDED_SAFE_BOTTOM_PX;
+      const targetHeight = contentHeight + EXPANDED_VERTICAL_PADDING_PX + EXPANDED_SAFE_BOTTOM_PX;
       window.puasaNotch.setExpandedContentHeight(targetHeight);
     };
 
@@ -233,6 +232,10 @@ export function OverlayApp() {
   const reminder = snapshot.activeReminder;
   const isReminderPromptActive = reminder !== null;
   const collapsedSize = isReminderPromptActive ? COLLAPSED_PROMPT_SIZE : COLLAPSED_SIZE;
+  // Side placement is beside the notch, not under it: no notch-shaped
+  // clip-path, no notch spacer, and no downward text shift. The pill is a
+  // plain rounded shape anchored below the menu bar.
+  const isSidePosition = snapshot.settings.overlay.position !== 'center';
   const collapsedClipPath = buildIslandClipPath(
     collapsedSize.width,
     collapsedSize.height,
@@ -240,15 +243,15 @@ export function OverlayApp() {
     Math.floor(collapsedSize.height / 2) - 2,
     COLLAPSED_TOP_OVERSCAN_PX,
   );
-  const topSpacerPx = snapshot.display.isLikelyNotched
-    ? Math.max(
-        0,
-        snapshot.display.safeTopInsetPx + NOTCH_UNDER_CONTENT_GAP_PX,
-      )
-    : 0;
-  const collapsedTextShiftPx = computeCollapsedTextShiftPx(snapshot.display.safeTopInsetPx);
+  const topSpacerPx =
+    isSidePosition || !snapshot.display.isLikelyNotched
+      ? 0
+      : Math.max(0, snapshot.display.safeTopInsetPx + NOTCH_UNDER_CONTENT_GAP_PX);
+  const collapsedTextShiftPx = isSidePosition
+    ? 0
+    : computeCollapsedTextShiftPx(snapshot.display.safeTopInsetPx);
   const collapsedStyle = {
-    '--island-clip-path': collapsedClipPath,
+    '--island-clip-path': isSidePosition ? 'none' : collapsedClipPath,
     '--collapsed-content-shift': `${collapsedTextShiftPx}px`,
     '--collapsed-content-compensate': snapshot.display.isLikelyNotched
       ? `${COLLAPSED_CONTENT_COMPENSATE_PX}px`
@@ -297,9 +300,7 @@ export function OverlayApp() {
           {reminder ? (
             <div className="expanded-reminder-banner">
               <strong>{formatReminderHeadline(reminder.event, reminder.offsetMinutes)}</strong>
-              <span>
-                Jadwal: {formatTime(reminder.eventAt, timezone, use24Hour)}
-              </span>
+              <span>Jadwal: {formatTime(reminder.eventAt, timezone, use24Hour)}</span>
             </div>
           ) : null}
 
@@ -335,7 +336,7 @@ export function OverlayApp() {
     <button
       className={`overlay-shell collapsed-shell collapsed island island-collapsed ${
         isReminderPromptActive ? 'collapsed-prompt' : ''
-      }`}
+      } ${isSidePosition ? 'side-shell' : ''}`}
       type="button"
       onClick={() => window.puasaNotch.toggleOverlayExpanded()}
       title="Klik untuk membuka jadwal"
