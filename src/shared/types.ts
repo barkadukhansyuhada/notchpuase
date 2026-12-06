@@ -67,10 +67,19 @@ export interface OverlaySettings {
   /**
    * Horizontal placement of the overlay window.
    * - `center`: top-centre, hanging below the physical notch (previous behaviour).
-   * - `right` / `left`: beside the notch, anchored below the menu bar, so the
-   *   centre of the screen — e.g. a browser address bar and tabs — stays visible.
+   * - `right` / `left`: flush beside the physical notch, top-aligned with it:
+   *   the inner edge of the window sits `notchGapPx` from the notch edge, so
+   *   the window is level with the notch instead of hanging at the screen
+   *   edge below the menu bar. On a display with no notch there is nothing
+   *   to sit beside, so side positions fall back to the screen edge below
+   *   the menu bar. Electron exposes no notch rect, so `notchWidthPx` is an
+   *   estimate the user can tune in Settings until it sits flush.
    */
   position: OverlayPosition;
+  /** Estimated physical notch width in px (tunable, Electron has no notch API). */
+  notchWidthPx: number;
+  /** Gap in px between the notch edge and the inner edge of the overlay. */
+  notchGapPx: number;
 }
 
 export interface ScheduleSyncSettings {

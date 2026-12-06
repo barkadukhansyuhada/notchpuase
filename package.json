@@ -1,7 +1,7 @@
 {
   "name": "puasa-notch",
   "productName": "PuasaNotch",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "macOS menubar Ramadan reminders with notch-style overlay",
   "main": "dist/main/app.js",
   "type": "commonjs",

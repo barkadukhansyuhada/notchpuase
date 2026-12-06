@@ -4,6 +4,8 @@ export const EXPANDED_FALLBACK_HEIGHT = 340;
 export const EXPANDED_HEIGHT_DELTA_THRESHOLD_PX = 2;
 export const NOTCH_MENU_BAR_THRESHOLD_PX = 32;
 export const SIDE_MARGIN_PX = 12;
+export const DEFAULT_ESTIMATED_NOTCH_WIDTH_PX = 220;
+export const DEFAULT_NOTCH_GAP_PX = 8;
 
 import type { OverlayPosition } from '../../shared/types';
 
@@ -13,6 +15,8 @@ export interface OverlayBoundsInput {
   size: { width: number; height: number };
   position: OverlayPosition;
   yOffset: number;
+  notchWidthPx?: number;
+  notchGapPx?: number;
 }
 
 /**
@@ -22,11 +26,15 @@ export interface OverlayBoundsInput {
  * window starts at the top edge of the display so its concave clip-path can
  * wrap under the physical notch; otherwise it starts below the menu bar.
  *
- * `right` / `left` place the window beside the notch instead of below it:
- * it is anchored to the menu-bar bottom (`workArea.y`) at the chosen edge,
- * so it never hangs over the centre of the screen where a browser puts its
- * address bar and tabs. The notch clip-path and notch content offsets in
- * the renderer must also be disabled for these positions (see OverlayApp).
+ * `right` / `left` sit flush beside the notch, level with it: on a
+ * likely-notched display the window starts at the top edge of the display
+ * (`bounds.y`, same as the notch) and its inner edge is `notchGapPx` from
+ * the notch edge, i.e. half the estimated notch width from the display
+ * centre. It is NOT parked at the screen edge below the menu bar. On a
+ * display with no notch, side positions fall back to the screen edge
+ * below the menu bar, since there is no notch to align to. The notch
+ * clip-path and notch content offsets in the renderer must also be
+ * disabled for these positions (see OverlayApp).
  */
 export function resolveOverlayBounds(input: OverlayBoundsInput): {
   x: number;
@@ -34,7 +42,15 @@ export function resolveOverlayBounds(input: OverlayBoundsInput): {
   width: number;
   height: number;
 } {
-  const { bounds, workArea, size, position, yOffset } = input;
+  const {
+    bounds,
+    workArea,
+    size,
+    position,
+    yOffset,
+    notchWidthPx = DEFAULT_ESTIMATED_NOTCH_WIDTH_PX,
+    notchGapPx = DEFAULT_NOTCH_GAP_PX,
+  } = input;
   const menuBarHeight = Math.max(0, workArea.y - bounds.y);
   const isLikelyNotchedDisplay = menuBarHeight >= NOTCH_MENU_BAR_THRESHOLD_PX;
 
@@ -44,12 +60,21 @@ export function resolveOverlayBounds(input: OverlayBoundsInput): {
   if (position === 'center') {
     x = bounds.x + (bounds.width - size.width) / 2;
     baselineY = isLikelyNotchedDisplay ? bounds.y : workArea.y;
+  } else if (isLikelyNotchedDisplay) {
+    // Flush beside the notch, top-aligned with it.
+    const centreX = bounds.x + bounds.width / 2;
+    const notchHalfWidth = Math.max(0, notchWidthPx) / 2;
+    x =
+      position === 'right'
+        ? centreX + notchHalfWidth + notchGapPx
+        : centreX - notchHalfWidth - notchGapPx - size.width;
+    baselineY = bounds.y;
   } else {
     x =
       position === 'right'
         ? bounds.x + bounds.width - size.width - SIDE_MARGIN_PX
         : bounds.x + SIDE_MARGIN_PX;
-    // Beside the notch, not under it: start below the menu bar.
+    // No notch to align to: start below the menu bar at the screen edge.
     baselineY = workArea.y;
   }
 

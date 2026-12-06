@@ -45,6 +45,8 @@ interface FormState {
   followMouseDisplay: boolean;
   yOffset: string;
   overlayPosition: OverlayPosition;
+  notchWidthPx: string;
+  notchGapPx: string;
   use24Hour: boolean;
   autoHideOutsideRamadan: boolean;
   scheduleSyncEnabled: boolean;
@@ -120,6 +122,8 @@ function toFormState(settings: AppSettings, country: CountryOption | null): Form
     followMouseDisplay: settings.overlay.followMouseDisplay,
     yOffset: String(settings.overlay.yOffset),
     overlayPosition: settings.overlay.position ?? 'right',
+    notchWidthPx: String(settings.overlay.notchWidthPx ?? 220),
+    notchGapPx: String(settings.overlay.notchGapPx ?? 8),
     use24Hour: settings.overlay.use24Hour,
     autoHideOutsideRamadan: settings.overlay.autoHideOutsideRamadan,
     scheduleSyncEnabled: settings.scheduleSync.enabled,
@@ -150,6 +154,8 @@ function toPatch(form: FormState): DeepPartial<AppSettings> {
       followMouseDisplay: form.followMouseDisplay,
       yOffset: parseNumericInput(form.yOffset),
       position: form.overlayPosition,
+      notchWidthPx: parseNumericInput(form.notchWidthPx),
+      notchGapPx: parseNumericInput(form.notchGapPx),
       use24Hour: form.use24Hour,
       autoHideOutsideRamadan: form.autoHideOutsideRamadan,
     },
@@ -691,9 +697,30 @@ export function SettingsApp() {
             </select>
           </label>
           <small>
-            Side positions sit beside the notch, below the menu bar, so the centre of the screen — a
-            browser address bar and tabs — stays visible. Center puts the overlay back below the
+            Side positions sit flush beside the notch, level with it, so the centre of the screen —
+            a browser address bar and tabs — stays visible. Center puts the overlay back below the
             notch.
+          </small>
+          <label>
+            Estimated notch width (px)
+            <input
+              type="number"
+              value={form.notchWidthPx}
+              onChange={(event) => updateField('notchWidthPx', event.target.value)}
+            />
+          </label>
+          <label>
+            Gap from notch (px)
+            <input
+              type="number"
+              value={form.notchGapPx}
+              onChange={(event) => updateField('notchGapPx', event.target.value)}
+            />
+          </label>
+          <small>
+            Electron cannot read the real notch size, so this is an estimate (default 220 px).
+            Increase the width or decrease the gap if the pill floats away from the notch; do the
+            opposite if it overlaps the notch.
           </small>
           <label>
             Y offset fine tune (px, notch baseline)
