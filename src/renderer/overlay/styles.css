@@ -317,3 +317,21 @@ button.overlay-shell {
   font-size: 12px;
   color: rgba(255, 255, 255, 0.95);
 }
+
+/* Split mode: each window is one segment of the island, flush beside the
+   notch. Smaller type so city + event fit a narrow segment. */
+.collapsed-shell.split-shell {
+  font-size: 12.5px;
+  padding: 0 12px;
+}
+
+.collapsed-shell.split-shell .collapsed-prompt-content {
+  gap: 0;
+}
+
+.collapsed-shell.split-shell .collapsed-prompt-title {
+  font-size: 12.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

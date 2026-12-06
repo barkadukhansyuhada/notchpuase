@@ -1,6 +1,11 @@
-import { BrowserWindow, screen } from 'electron';
+import { BrowserWindow, screen, type WebContents } from 'electron';
 import path from 'node:path';
-import type { OverlayDisplayMetrics, OverlaySettings, OverlayState } from '../../shared/types';
+import type {
+  OverlayDisplayMetrics,
+  OverlaySettings,
+  OverlayState,
+  OverlayWindowSide,
+} from '../../shared/types';
 import {
   EXPANDED_FALLBACK_HEIGHT,
   NOTCH_MENU_BAR_THRESHOLD_PX,
@@ -12,6 +17,7 @@ import {
 const COLLAPSED_SIZE = { width: 320, height: 59 };
 const COLLAPSED_PROMPT_SIZE = { width: 398, height: 98 };
 const EXPANDED_SIZE = { width: 320, height: EXPANDED_FALLBACK_HEIGHT };
+const DEFAULT_SPLIT_SEGMENT_WIDTH_PX = 210;
 const OVERLAY_ANIMATION_DURATION_MS = 220;
 const OVERLAY_ANIMATION_INTERVAL_MS = 1000 / 60;
 
@@ -28,9 +34,15 @@ export class WindowManager {
   private readonly settingsUrl: string;
   private overlaySettings: OverlaySettings;
 
-  private overlayWindow: BrowserWindow | null = null;
+  /**
+   * One entry per overlay window. Single positions (`center`/`right`/`left`)
+   * keep one entry; `split` keeps two — one flush beside each side of the
+   * notch — while the app stays a single process with one shared state.
+   */
+  private overlayWindows = new Map<OverlayWindowSide, BrowserWindow>();
   private settingsWindow: BrowserWindow | null = null;
   private overlayState: OverlayState = 'hidden';
+  private splitExpandedSide: OverlayWindowSide | null = null;
 
   private stateListeners = new Set<(state: OverlayState) => void>();
   private followMouseInterval: NodeJS.Timeout | null = null;
@@ -51,14 +63,50 @@ export class WindowManager {
     screen.on('display-metrics-changed', () => this.repositionOverlay());
   }
 
-  public createOverlayWindow(): BrowserWindow {
-    if (this.overlayWindow) {
-      return this.overlayWindow;
-    }
+  private isSplitMode(): boolean {
+    return this.overlaySettings.position === 'split';
+  }
 
-    this.overlayWindow = new BrowserWindow({
-      width: COLLAPSED_SIZE.width,
-      height: COLLAPSED_SIZE.height,
+  private desiredSides(): OverlayWindowSide[] {
+    if (this.isSplitMode()) {
+      return ['left', 'right'];
+    }
+    return [this.overlaySettings.position === 'left' ? 'left' : 'right'];
+  }
+
+  private primaryWindow(): BrowserWindow | null {
+    return this.overlayWindows.get('right') ?? this.overlayWindows.get('left') ?? null;
+  }
+
+  private ensureOverlayWindows(): void {
+    const desired = new Set(this.desiredSides());
+    for (const [side, window] of [...this.overlayWindows.entries()]) {
+      if (!desired.has(side)) {
+        window.destroy();
+        this.overlayWindows.delete(side);
+      }
+    }
+    for (const side of desired) {
+      if (!this.overlayWindows.has(side)) {
+        this.createOverlayWindowForSide(side);
+      }
+    }
+  }
+
+  public createOverlayWindow(): BrowserWindow {
+    this.ensureOverlayWindows();
+    const primary = this.primaryWindow();
+    if (!primary) {
+      throw new Error('Failed to create overlay window');
+    }
+    return primary;
+  }
+
+  private createOverlayWindowForSide(side: OverlayWindowSide): BrowserWindow {
+    const size = this.getSizeForState('collapsed');
+    const window = new BrowserWindow({
+      width: size.width,
+      height: size.height,
       frame: false,
       transparent: true,
       resizable: false,
@@ -80,31 +128,32 @@ export class WindowManager {
       },
     });
 
-    this.overlayWindow.setAlwaysOnTop(true, 'screen-saver', 1);
-    this.overlayWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-    this.overlayWindow.setFullScreenable(false);
-    this.overlayWindow.setHasShadow(false);
-    this.overlayWindow.setWindowButtonVisibility(false);
-    this.overlayWindow.setHiddenInMissionControl(true);
-    this.overlayWindow.setContentProtection(true);
+    window.setAlwaysOnTop(true, 'screen-saver', 1);
+    window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    window.setFullScreenable(false);
+    window.setHasShadow(false);
+    window.setWindowButtonVisibility(false);
+    window.setHiddenInMissionControl(true);
+    window.setContentProtection(true);
 
-    this.overlayWindow.on('blur', () => {
+    window.on('blur', () => {
       if (this.overlayState === 'expanded') {
         this.setOverlayState('collapsed');
       }
     });
 
-    this.overlayWindow.on('closed', () => {
+    window.on('closed', () => {
       this.stopBoundsAnimation();
-      this.overlayWindow = null;
+      this.overlayWindows.delete(side);
     });
 
-    this.overlayWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 
-    this.loadIntoWindow(this.overlayWindow, this.overlayUrl);
+    this.loadIntoWindow(window, this.overlayUrl, side);
+    this.overlayWindows.set(side, window);
     this.updateFollowMouseLoop();
 
-    return this.overlayWindow;
+    return window;
   }
 
   public createSettingsWindow(): BrowserWindow {
@@ -149,8 +198,22 @@ export class WindowManager {
     return this.overlayState;
   }
 
+  public getSplitExpandedSide(): OverlayWindowSide | null {
+    return this.isSplitMode() ? this.splitExpandedSide : null;
+  }
+
+  /** Map an IPC sender back to the overlay window side it came from. */
+  public sideForWebContents(webContents: WebContents): OverlayWindowSide | null {
+    for (const [side, window] of this.overlayWindows.entries()) {
+      if (window.webContents === webContents) {
+        return side;
+      }
+    }
+    return null;
+  }
+
   public hasOverlayWindow(): boolean {
-    return this.overlayWindow !== null;
+    return this.overlayWindows.size > 0;
   }
 
   public getOverlayDisplayMetrics(): OverlayDisplayMetrics {
@@ -169,10 +232,32 @@ export class WindowManager {
   }
 
   public setOverlaySettings(settings: OverlaySettings): void {
+    const wasSplit = this.isSplitMode();
     this.overlaySettings = settings;
+    this.ensureOverlayWindows();
     this.updateFollowMouseLoop();
 
+    // A mode change can leave a stale expanded side behind; reset it when
+    // leaving split mode so a later return to split starts collapsed.
+    if (wasSplit && !this.isSplitMode()) {
+      this.splitExpandedSide = null;
+    }
+
     if (this.overlayState !== 'hidden') {
+      // Switching into split mode creates a second window that starts
+      // hidden; show it (without stealing focus) so both segments appear.
+      for (const [side, window] of this.overlayWindows.entries()) {
+        if (
+          this.isSplitMode() &&
+          this.overlayState === 'expanded' &&
+          side !== this.splitExpandedSide
+        ) {
+          continue;
+        }
+        if (!window.isVisible()) {
+          window.showInactive();
+        }
+      }
       this.repositionOverlay();
     }
   }
@@ -193,13 +278,16 @@ export class WindowManager {
     this.setOverlayState('hidden');
   }
 
-  public toggleOverlayExpanded(): void {
+  public toggleOverlayExpanded(side?: OverlayWindowSide | null): void {
     if (this.overlayState === 'hidden') {
       this.setOverlayState('collapsed');
       return;
     }
 
-    this.setOverlayState(this.overlayState === 'expanded' ? 'collapsed' : 'expanded');
+    this.setOverlayState(
+      this.overlayState === 'expanded' ? 'collapsed' : 'expanded',
+      side ?? undefined,
+    );
   }
 
   public collapseOverlay(): void {
@@ -208,7 +296,7 @@ export class WindowManager {
     }
   }
 
-  public setExpandedMeasuredHeight(height: number): void {
+  public setExpandedMeasuredHeight(height: number, side?: OverlayWindowSide | null): void {
     const nextHeight = normalizeExpandedMeasuredHeight(height);
     if (!shouldApplyExpandedMeasuredHeight(this.expandedMeasuredHeight, nextHeight)) {
       return;
@@ -216,12 +304,29 @@ export class WindowManager {
 
     this.expandedMeasuredHeight = nextHeight;
 
-    if (!this.overlayWindow || this.overlayState !== 'expanded' || this.isBoundsAnimating) {
+    // In split mode only the expanded window reports a panel height; ignore
+    // reports from the hidden sibling window.
+    if (this.isSplitMode() && side && side !== this.splitExpandedSide) {
       return;
     }
 
-    this.overlayWindow.setBounds(this.getTargetBoundsForState('expanded'), false);
-    this.overlayWindow.setAlwaysOnTop(true, 'screen-saver', 1);
+    const target =
+      this.isSplitMode() && this.splitExpandedSide
+        ? this.overlayWindows.get(this.splitExpandedSide)
+        : this.primaryWindow();
+    if (!target || this.overlayState !== 'expanded' || this.isBoundsAnimating) {
+      return;
+    }
+
+    target.setBounds(
+      this.getTargetBoundsForState(
+        'expanded',
+        undefined,
+        this.splitExpandedSide ?? side ?? undefined,
+      ),
+      false,
+    );
+    target.setAlwaysOnTop(true, 'screen-saver', 1);
   }
 
   public setReminderPromptActive(active: boolean): void {
@@ -230,17 +335,23 @@ export class WindowManager {
     }
 
     this.reminderPromptActive = active;
-    if (!this.overlayWindow || this.overlayState !== 'collapsed' || this.isBoundsAnimating) {
+    if (
+      this.overlayWindows.size === 0 ||
+      this.overlayState !== 'collapsed' ||
+      this.isBoundsAnimating
+    ) {
       return;
     }
 
-    this.overlayWindow.setBounds(this.getTargetBoundsForState('collapsed'), false);
-    this.overlayWindow.setAlwaysOnTop(true, 'screen-saver', 1);
+    for (const [side, window] of this.overlayWindows.entries()) {
+      window.setBounds(this.getTargetBoundsForState('collapsed', undefined, side), false);
+      window.setAlwaysOnTop(true, 'screen-saver', 1);
+    }
   }
 
-  public setOverlayState(nextState: OverlayState): void {
-    this.createOverlayWindow();
-    if (!this.overlayWindow) {
+  public setOverlayState(nextState: OverlayState, side?: OverlayWindowSide | null): void {
+    this.ensureOverlayWindows();
+    if (this.overlayWindows.size === 0) {
       return;
     }
 
@@ -248,17 +359,33 @@ export class WindowManager {
     this.overlayState = nextState;
 
     if (nextState === 'hidden') {
+      this.splitExpandedSide = null;
       this.stopBoundsAnimation();
-      this.overlayWindow.hide();
+      for (const window of this.overlayWindows.values()) {
+        window.hide();
+      }
       this.emitState();
       this.updateFollowMouseLoop();
       return;
     }
 
+    if (this.isSplitMode()) {
+      this.setSplitOverlayState(nextState, previousState, side ?? undefined);
+      this.emitState();
+      this.updateFollowMouseLoop();
+      return;
+    }
+
+    this.splitExpandedSide = null;
+    const window = this.primaryWindow();
+    if (!window) {
+      return;
+    }
+
     const targetBounds = this.getTargetBoundsForState(nextState);
 
-    if (!this.overlayWindow.isVisible()) {
-      this.overlayWindow.showInactive();
+    if (!window.isVisible()) {
+      window.showInactive();
     }
 
     const shouldAnimateBounds =
@@ -266,19 +393,19 @@ export class WindowManager {
       (previousState === 'expanded' && nextState === 'collapsed');
 
     if (shouldAnimateBounds) {
-      this.animateOverlayBoundsTo(targetBounds, () => {
+      this.animateOverlayBoundsTo(window, targetBounds, () => {
         if (nextState === 'expanded') {
-          this.overlayWindow?.setBounds(this.getTargetBoundsForState('expanded'), false);
+          window.setBounds(this.getTargetBoundsForState('expanded'), false);
         }
         if (nextState === 'expanded') {
-          this.overlayWindow?.focus();
+          window.focus();
         }
       });
     } else {
       this.stopBoundsAnimation();
-      this.overlayWindow.setBounds(targetBounds, false);
+      window.setBounds(targetBounds, false);
       if (nextState === 'expanded') {
-        this.overlayWindow.focus();
+        window.focus();
       }
     }
 
@@ -286,32 +413,93 @@ export class WindowManager {
     this.updateFollowMouseLoop();
   }
 
-  public repositionOverlay(displayId?: number): void {
-    if (!this.overlayWindow || this.overlayState === 'hidden' || this.isBoundsAnimating) {
+  private setSplitOverlayState(
+    nextState: OverlayState,
+    previousState: OverlayState,
+    side: OverlayWindowSide | undefined,
+  ): void {
+    if (nextState === 'collapsed') {
+      this.splitExpandedSide = null;
+      for (const [entrySide, window] of this.overlayWindows.entries()) {
+        if (!window.isVisible()) {
+          window.showInactive();
+        }
+        window.setBounds(this.getTargetBoundsForState('collapsed', undefined, entrySide), false);
+        window.setAlwaysOnTop(true, 'screen-saver', 1);
+      }
       return;
     }
 
-    this.overlayWindow.setBounds(this.getTargetBoundsForState(this.overlayState, displayId), false);
-    this.overlayWindow.setAlwaysOnTop(true, 'screen-saver', 1);
+    // Expanded in split mode: exactly one window grows into the panel, on
+    // the side the user clicked; the sibling window hides.
+    const expandedSide = side ?? this.splitExpandedSide ?? 'right';
+    this.splitExpandedSide = expandedSide;
+
+    for (const [entrySide, window] of this.overlayWindows.entries()) {
+      if (entrySide !== expandedSide) {
+        window.hide();
+      }
+    }
+
+    const window = this.overlayWindows.get(expandedSide);
+    if (!window) {
+      return;
+    }
+
+    const targetBounds = this.getTargetBoundsForState('expanded', undefined, expandedSide);
+    if (!window.isVisible()) {
+      window.showInactive();
+    }
+
+    if (previousState === 'collapsed') {
+      this.animateOverlayBoundsTo(window, targetBounds, () => {
+        window.setBounds(this.getTargetBoundsForState('expanded', undefined, expandedSide), false);
+        window.focus();
+      });
+    } else {
+      this.stopBoundsAnimation();
+      window.setBounds(targetBounds, false);
+      window.focus();
+    }
+  }
+
+  public repositionOverlay(displayId?: number): void {
+    if (
+      this.overlayWindows.size === 0 ||
+      this.overlayState === 'hidden' ||
+      this.isBoundsAnimating
+    ) {
+      return;
+    }
+
+    for (const [side, window] of this.overlayWindows.entries()) {
+      if (
+        this.isSplitMode() &&
+        this.overlayState === 'expanded' &&
+        side !== this.splitExpandedSide
+      ) {
+        continue;
+      }
+      window.setBounds(this.getTargetBoundsForState(this.overlayState, displayId, side), false);
+      window.setAlwaysOnTop(true, 'screen-saver', 1);
+    }
   }
 
   public sendToOverlay(channel: string, payload: unknown): void {
-    if (!this.overlayWindow || this.overlayWindow.isDestroyed()) {
-      return;
+    for (const window of this.overlayWindows.values()) {
+      if (!window.isDestroyed()) {
+        window.webContents.send(channel, payload);
+      }
     }
-
-    this.overlayWindow.webContents.send(channel, payload);
   }
 
   public destroy(): void {
     this.stopBoundsAnimation();
 
-    if (this.followMouseInterval) {
-      clearInterval(this.followMouseInterval);
-      this.followMouseInterval = null;
+    for (const window of this.overlayWindows.values()) {
+      window.destroy();
     }
-
-    this.overlayWindow?.destroy();
+    this.overlayWindows.clear();
     this.settingsWindow?.destroy();
   }
 
@@ -355,6 +543,22 @@ export class WindowManager {
   }
 
   private getSizeForState(state: OverlayState): { width: number; height: number } {
+    if (this.isSplitMode()) {
+      const segmentWidth =
+        this.overlaySettings.splitSegmentWidthPx ?? DEFAULT_SPLIT_SEGMENT_WIDTH_PX;
+      if (state === 'collapsed' && this.reminderPromptActive) {
+        return { width: segmentWidth, height: COLLAPSED_PROMPT_SIZE.height };
+      }
+      if (state === 'collapsed') {
+        return { width: segmentWidth, height: COLLAPSED_SIZE.height };
+      }
+      // Expanded panel keeps the single-panel width, on the clicked side.
+      return {
+        width: EXPANDED_SIZE.width,
+        height: this.expandedMeasuredHeight ?? EXPANDED_FALLBACK_HEIGHT,
+      };
+    }
+
     if (state === 'collapsed' && this.reminderPromptActive) {
       return COLLAPSED_PROMPT_SIZE;
     }
@@ -369,7 +573,11 @@ export class WindowManager {
     return COLLAPSED_SIZE;
   }
 
-  private getTargetBoundsForState(state: OverlayState, displayId?: number) {
+  private getTargetBoundsForState(
+    state: OverlayState,
+    displayId?: number,
+    side?: OverlayWindowSide,
+  ) {
     const display = this.chooseDisplay(displayId);
     this.currentDisplayId = display.id;
     const size = this.getSizeForState(state);
@@ -378,23 +586,31 @@ export class WindowManager {
       bounds: display.bounds,
       workArea: display.workArea,
       size,
-      // Older stored settings predate `position`; fall back to the side
-      // placement the user asked for rather than the old centred one.
-      position: this.overlaySettings.position ?? 'right',
+      // In split mode each window is positioned by its own side; in single
+      // mode by the stored position. Older stored settings predate
+      // `position`; fall back to the side placement rather than the old
+      // centred one.
+      position: this.isSplitMode()
+        ? (side ?? 'right')
+        : ((this.overlaySettings.position ?? 'right') as 'center' | 'right' | 'left'),
       yOffset: this.overlaySettings.yOffset,
+      notchWidthPx: this.overlaySettings.notchWidthPx,
+      notchGapPx: this.overlaySettings.notchGapPx,
+      xOffsetPx: this.overlaySettings.xOffsetPx,
     });
   }
 
   private animateOverlayBoundsTo(
+    window: BrowserWindow,
     targetBounds: { x: number; y: number; width: number; height: number },
     onComplete: () => void,
   ): void {
-    if (!this.overlayWindow) {
+    if (window.isDestroyed()) {
       onComplete();
       return;
     }
 
-    const startBounds = this.overlayWindow.getBounds();
+    const startBounds = window.getBounds();
     const steps = Math.max(
       1,
       Math.round(OVERLAY_ANIMATION_DURATION_MS / OVERLAY_ANIMATION_INTERVAL_MS),
@@ -405,7 +621,7 @@ export class WindowManager {
     this.isBoundsAnimating = true;
 
     this.boundsAnimationInterval = setInterval(() => {
-      if (!this.overlayWindow || this.overlayWindow.isDestroyed()) {
+      if (window.isDestroyed()) {
         this.stopBoundsAnimation();
         onComplete();
         return;
@@ -422,11 +638,11 @@ export class WindowManager {
         height: Math.round(this.lerp(startBounds.height, targetBounds.height, eased)),
       };
 
-      this.overlayWindow.setBounds(nextBounds, false);
+      window.setBounds(nextBounds, false);
 
       if (t >= 1) {
         this.stopBoundsAnimation();
-        this.overlayWindow.setBounds(targetBounds, false);
+        window.setBounds(targetBounds, false);
         onComplete();
       }
     }, Math.round(OVERLAY_ANIMATION_INTERVAL_MS));
@@ -444,9 +660,15 @@ export class WindowManager {
     return start + (end - start) * t;
   }
 
-  private loadIntoWindow(window: BrowserWindow, target: string): void {
+  private loadIntoWindow(window: BrowserWindow, target: string, side?: OverlayWindowSide): void {
     if (target.startsWith('http://') || target.startsWith('https://')) {
-      void window.loadURL(target);
+      const separator = target.includes('?') ? '&' : '?';
+      void window.loadURL(side ? `${target}${separator}side=${side}` : target);
+      return;
+    }
+
+    if (side) {
+      void window.loadFile(path.resolve(target), { query: { side } });
       return;
     }
 
